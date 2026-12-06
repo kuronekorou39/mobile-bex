@@ -1,0 +1,74 @@
+# Patch 49: 拡張機能ポップアップの右端・下端に白い線が出るのを直す
+# ポップアップの右端と下端に 1〜2px の白い線が出ていた (ときどき点いたり
+# 消えたりする)。ウィンドウが描画より少し大きく、その隙間に地の白が見えていた。
+# 白は 2 か所から来ている: ウィンドウ背景 (ExtensionActionPopup の
+# ColorDrawable(Color.WHITE)) と、ThinWebView の合成レイヤー
+# (ThinWebViewConstraints.backgroundColor の既定値 Color.WHITE)。
+#
+# 原因は描画サイズの px → DIP → px の往復で、丸めの向きが食い違っていた:
+#   レンダラー   描画サイズ = ceil(floor(中身の px / 倍率) x 倍率)
+#                (WebFrameWidgetImpl::DidAutoResize)
+#   ブラウザ     DIP = ceil(描画サイズ / 倍率) を Java へ渡す
+#                (RenderWidgetHostImpl::OnLocalSurfaceIdChanged)
+#   Java         ウィンドウ = round(DIP x 倍率) (ViewUtils.dpToPx)
+# Pixel 9a (倍率 2.625) の実測: 描画 998x877px → DIP 381x335 → ウィンドウ 1000x879px。
+#
+# ブラウザ側を切り捨て、Java 側を切り上げにすると、元の px にぴったり戻る
+# (998 → 380 → ceil(997.5)=998、877 → 334 → ceil(876.75)=877)。描画サイズは
+# 「切り捨てた DIP x 倍率」の切り上げなので、どの倍率でも一致する。
+#
+# ブラウザ側の変更は自動リサイズ全般にかかるので Android に限った。Android で
+# 自動リサイズを使っているのは拡張機能ポップアップだけ (他は Ash やデスクトップ用)。
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionPopup.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionPopup.java
+index eddfde6..5fc2f5d 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionPopup.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/extensions/ExtensionActionPopup.java
+@@ -34,7 +34,6 @@ import org.chromium.content_public.browser.WebContents;
+ import org.chromium.content_public.browser.selection.SelectionDropdownMenuDelegate;
+ import org.chromium.ui.base.ActivityWindowAndroid;
+ import org.chromium.ui.base.ViewAndroidDelegate;
+-import org.chromium.ui.base.ViewUtils;
+ import org.chromium.ui.base.WindowAndroid;
+ import org.chromium.ui.base.WindowAndroid.KeyboardShortcutsDelegate;
+ import org.chromium.ui.modaldialog.ModalDialogManager;
+@@ -229,8 +228,13 @@ class ExtensionActionPopup implements Destroyable {
+                         .setCanPlayMoveAnimation(false);
+             }
+ 
+-            int targetWidthPx = ViewUtils.dpToPx(mActivity, width);
+-            int targetHeightPx = ViewUtils.dpToPx(mActivity, height);
++            // BEX: 四捨五入ではなく切り上げる。渡される DIP は描画サイズ (px) を
++            // 切り捨てたもので、描画サイズは「その DIP x 倍率」の切り上げになって
++            // いる (RenderWidgetHostImpl::OnLocalSurfaceIdChanged の BEX の注記)。
++            // 切り上げればウィンドウと描画がぴったり同じ大きさになる。
++            float density = mActivity.getResources().getDisplayMetrics().density;
++            int targetWidthPx = (int) Math.ceil(width * density);
++            int targetHeightPx = (int) Math.ceil(height * density);
+ 
+             View decorView = mActivity.getWindow().getDecorView();
+             int maxAvailableWidthPx = decorView.getWidth();
+diff --git a/content/browser/renderer_host/render_widget_host_impl.cc b/content/browser/renderer_host/render_widget_host_impl.cc
+index 043cc52..7bc633f 100644
+--- a/content/browser/renderer_host/render_widget_host_impl.cc
++++ b/content/browser/renderer_host/render_widget_host_impl.cc
+@@ -3054,8 +3054,20 @@ void RenderWidgetHostImpl::OnLocalSurfaceIdChanged(
+   if (auto_resize_enabled_ && delegate_) {
+     // TODO(fsamuel): The fact that we translate the viewport_size from pixels
+     // to DIP is concerning. This could result in invariants violations.
++#if BUILDFLAG(IS_ANDROID)
++    // BEX: Android では切り捨てる。レンダラーの描画サイズ (px) は
++    // 「切り捨てた DIP x 倍率」の切り上げで決まる (WebFrameWidgetImpl::
++    // DidAutoResize)。切り捨てた DIP を渡せば、受け取った Java 側
++    // (ExtensionActionPopup) が倍率を掛けて切り上げるだけで元の px に戻る。
++    // 切り上げて渡すと、倍率が整数でない端末 (Pixel 9a は 2.625) では
++    // ウィンドウが描画より最大 1DIP 大きくなり、拡張機能ポップアップの
++    // 右端・下端に地の白が線になって見えていた。
++    gfx::Size viewport_size_in_dip = gfx::ScaleToFlooredSize(
++        metadata.viewport_size_in_pixels, 1.f / metadata.device_scale_factor);
++#else
+     gfx::Size viewport_size_in_dip = gfx::ScaleToCeiledSize(
+         metadata.viewport_size_in_pixels, 1.f / metadata.device_scale_factor);
++#endif
+     delegate_->ResizeDueToAutoResize(this, viewport_size_in_dip);
+   }
+ }

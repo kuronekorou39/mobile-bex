@@ -8,7 +8,7 @@ Chromium Android に拡張機能サポートを追加するためのパッチ群
 patches/
 ├── phase1/    # 空: PoC はパッチ不要だった（下記参照）
 ├── phase2/    # 空: API 検証もパッチ不要だった
-└── phase3/    # UX最適化: ツールバー・ポップアップ・sidePanel・omnibox 等（01〜49）
+└── phase3/    # UX最適化: ツールバー・ポップアップ・sidePanel・omnibox 等（01〜50）
 ```
 
 ## Phase 1 / Phase 2 について
@@ -59,6 +59,7 @@ Content Script 注入、権限UI、主要API）が動作することが判明し
 | 47 | `47-sidepanel-overlay-narrow-window.patch` | 幅の狭いウィンドウ（スマホの縦画面）ではサイドパネルをページに重ねて出す |
 | 48 | `48-popup-autosize-ceil.patch` | 拡張機能ポップアップを開くたびにスクロールバーが一瞬出るのを直す（自動リサイズの端数を切り上げる） |
 | 49 | `49-popup-window-size-exact.patch` | 拡張機能ポップアップの右端・下端に白い線が出るのを直す（ウィンドウを描画サイズとぴったり同じにする） |
+| 50 | `50-pip-keep-playing-when-stashed.patch` | 小窓（PiP）を画面の端に隠しても再生を止めない |
 
 ### 欠番について
 
@@ -127,7 +128,7 @@ out/MobileBex/bin/run_chrome_junit_tests -f "*ExtensionBottomSheet*"
 # Phase 3 パッチを適用（デフォルト。phase1/2 は空なのでスキップされる）
 ./scripts/apply-patches.sh
 
-# パッチを元に戻す（49→01 の逆順で剥がされる）
+# パッチを元に戻す（50→01 の逆順で剥がされる）
 ./scripts/apply-patches.sh --reverse
 ```
 

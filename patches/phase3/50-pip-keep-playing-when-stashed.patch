@@ -1,0 +1,29 @@
+# Patch 50: 小窓を画面の端に隠しても再生を止めない
+# 小窓表示 (PiP) を画面の端へ払って隠すと、その瞬間に動画が一時停止していた。
+#
+# 上流の FullscreenVideoPictureInPictureController.onStashReported() が、Android
+# から「隠した」通知 (onPictureInPictureUiStateChanged の isStashed) を受けると
+# MediaSession を suspend し、引き出したときに resume する作りになっている。
+# 実機の logcat では、システムの PICTURE_IN_PICTURE_STASH_RIGHT から 12ms 後に
+# BEX のメディアセッションが PLAYING → PAUSED になっていた。
+#
+# 配信を音だけ聞きながら他のアプリを使う使い方ができなくなるので、隠しても
+# 何もしないようにする (画面を消しても再生を続ける Patch 30 と同じ考え方)。
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/media/FullscreenVideoPictureInPictureController.java b/chrome/android/java/src/org/chromium/chrome/browser/media/FullscreenVideoPictureInPictureController.java
+index d5e3323..d854f60 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/media/FullscreenVideoPictureInPictureController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/media/FullscreenVideoPictureInPictureController.java
+@@ -351,6 +351,13 @@ public class FullscreenVideoPictureInPictureController {
+      * @param stashed whether the pip window is, or is not, currently stashed offscreen.
+      */
+     public void onStashReported(boolean stashed) {
++        // BEX: 小窓を画面の端に隠しても再生を止めない。上流は隠した瞬間に
++        // MediaSession を suspend し、引き出したときに resume する。配信を音だけ
++        // 聞きながら他のアプリを使う、という使い方ができなくなるので無効にする
++        // (画面を消しても再生を続ける Patch 30 と同じ考え方)。何もしないので
++        // mIsSuspendedForStash も立たず、引き出したときの resume も走らない。
++        if (true) return;
++
+         final MediaSession mediaSession = getMediaSession();
+         if (mediaSession == null) {
+             return;
